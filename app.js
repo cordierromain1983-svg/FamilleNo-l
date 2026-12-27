@@ -9,7 +9,7 @@ import {
   getFirestore, collection, doc, query, where, onSnapshot,
   addDoc, updateDoc, deleteDoc, setDoc, getDoc, serverTimestamp, deleteField
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { firebaseConfig, DOMAINE_LOGIN, ORGANISATEUR, ARCHIVE_AVANT, ANNIVERSAIRES } from "./config.js?v=20261227";
+import { firebaseConfig, DOMAINE_LOGIN, ORGANISATEUR, ARCHIVE_AVANT, ANNIVERSAIRES } from "./config.js?v=20261227b";
 
 /* ---------- Outils ---------- */
 const $ = id => document.getElementById(id);
