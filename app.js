@@ -9,7 +9,7 @@ import {
   getFirestore, collection, doc, query, where, onSnapshot,
   addDoc, updateDoc, deleteDoc, setDoc, getDoc, serverTimestamp, deleteField
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { firebaseConfig, DOMAINE_LOGIN, ORGANISATEUR, ARCHIVE_AVANT } from "./config.js";
+import { firebaseConfig, DOMAINE_LOGIN, ORGANISATEUR, ARCHIVE_AVANT, ANNIVERSAIRES } from "./config.js";
 
 /* ---------- Outils ---------- */
 const $ = id => document.getElementById(id);
@@ -220,7 +220,9 @@ function err(e) {
 const nameOf = id => members.find(m => m.id === id)?.nom || "Quelqu'un";
 const parDate = (a, b) => (a.cree?.seconds || 0) - (b.cree?.seconds || 0);
 const pl = (n, un, plusieurs) => `${n} ${n > 1 ? plusieurs : un}`;
-const annivDe = id => members.find(m => m.id === id)?.anniv || "";
+// Anniversaire d'un membre : celui enregistré dans le carnet, sinon celui de config.js (d'après le prénom)
+const annivM = m => m ? (m.anniv || ANNIVERSAIRES[slug(m.nom || "")] || "") : "";
+const annivDe = id => annivM(members.find(m => m.id === id));
 // Date de l'occasion d'une fiche ; une fois la fête passée (lendemain compris), elle part dans les souvenirs.
 const dateDe = g => { const o = occasionDe(g); return dateOccasion(o.occasion, o.annee, annivDe(g.pour)); };
 const cadeauArchive = g => joursEntre(dateDe(g), aujourdhui()) > 1 || (!g.occasion && g.cree?.toDate && g.cree.toDate() < ARCHIVE);
@@ -360,7 +362,7 @@ function render() {
     list.append(el("article", { class: "tag" + (m.enfant ? " kid" : "") },
       el("div", { class: "tag-head" },
         el("h3", {}, m.nom, m.enfant ? el("span", { class: "badge" }, "enfant") : null),
-        m.anniv ? el("span", { class: "sum anniv" }, "🎂 " + dateCourte(dateOccasion("anniversaire", 2000, m.anniv))) : null,
+        annivM(m) ? el("span", { class: "sum anniv" }, "🎂 " + dateCourte(dateOccasion("anniversaire", 2000, annivM(m)))) : null,
         achetes.length ? el("span", { class: "sum" }, pl(achetes.length, "cadeau prévu", "cadeaux prévus")) : null),
       m.enfant ? null : rubrique("Ses envies", envies, "Sa liste est encore vide."),
       rubrique("Idées", idees, m.enfant ? "Pas encore d'idée. Note la première !" : null),
@@ -374,7 +376,7 @@ function render() {
       el("div", {},
         el("div", {}, m.nom + (m.id === moi ? " (toi)" : ""), m.enfant ? el("span", { class: "badge" }, "enfant") : null),
         el("div", { class: "sub small" }, (m.enfant ? "sans accès au site" : "identifiant : " + m.id)
-          + (m.anniv ? " · anniversaire le " + dateCourte(dateOccasion("anniversaire", 2000, m.anniv)) : ""))));
+          + (annivM(m) ? " · anniversaire le " + dateCourte(dateOccasion("anniversaire", 2000, annivM(m))) : ""))));
     const act = el("div", { class: "row" }, choixAnniv(m));
     if (m.id !== moi && !m.enfant && m.id !== ORGANISATEUR)
       act.append(confirmBtn("Passer en enfant", () =>
@@ -398,7 +400,7 @@ function etiquette(g) {
 
 // Jour et mois d'anniversaire, enregistrés dès qu'on les choisit
 function choixAnniv(m) {
-  const [mm, jj] = (m.anniv || "-").split("-");
+  const [mm, jj] = (annivM(m) || "-").split("-");
   const j = el("select", { "aria-label": "Jour d'anniversaire de " + m.nom, class: "mini" }, el("option", { value: "" }, "jour"));
   for (let i = 1; i <= 31; i++) j.append(el("option", { value: String(i).padStart(2, "0") }, String(i)));
   const mo = el("select", { "aria-label": "Mois d'anniversaire de " + m.nom, class: "mini" }, el("option", { value: "" }, "mois"));
@@ -418,8 +420,8 @@ function choixAnniv(m) {
 /* ---------- Compte à rebours : la prochaine fête de la famille ---------- */
 function majCompteur() {
   const evts = [{ ...prochaine("noel"), texte: "Noël", fete: "Joyeux Noël" }];
-  for (const m of members) if (m.anniv) {
-    const p = prochaine("anniversaire", m.anniv);
+  for (const m of members) if (annivM(m)) {
+    const p = prochaine("anniversaire", annivM(m));
     evts.push({ ...p, texte: "anniv. de " + (m.id === moi ? "toi" : m.nom), fete: "Bon anniversaire " + (m.id === moi ? "à toi" : m.nom) });
   }
   evts.sort((a, b) => a.date - b.date);

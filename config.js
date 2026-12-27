@@ -18,3 +18,10 @@ export const ORGANISATEUR = "romain";
 
 // Tout ce qui a été noté avant cette date est rangé dans les Souvenirs (« Noël 2026 »).
 export const ARCHIVE_AVANT = "2026-12-27";
+
+// Anniversaires de la famille (jour-mois), retrouvés d'après le prénom affiché.
+// Une date choisie dans « Gérer la famille » passe avant celle-ci.
+export const ANNIVERSAIRES = {
+  "papy": "02-13", "leo": "03-31", "enzo": "05-03", "elena": "03-11", "anna": "08-25",
+  "tiffany": "09-02", "pedro": "07-01", "alexandre": "10-27", "mickael": "02-20", "romain": "12-06", "elodie": "09-22"
+};
