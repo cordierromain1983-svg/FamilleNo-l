@@ -10,6 +10,9 @@ Un petit site familial pour noter les cadeaux de Noël qu'on a achetés pour les
 - Pour chaque personne, trois rubriques : **Ses envies**, **Idées** (notées par les autres, invisibles pour elle) et **Achetés**
 - Un bouton **Je l'achète** sur chaque envie ou idée ; chaque acheteur a **sa couleur**, pour voir d'un coup d'œil qui a acheté quoi
 - Aucun prix ni budget : ce n'est pas le sujet
+- **Toute l'année** : chaque idée ou achat a son occasion (Noël, anniversaire, fête des mères, fête des pères, autre). Le carnet propose la plus proche pour la personne ; le compte à rebours montre la prochaine fête de la famille
+- **Anniversaires** : dans « Gérer la famille » (ou, par défaut, dans `ANNIVERSAIRES` de `config.js`)
+- **Souvenirs** : deux jours après une fête, ses cadeaux s'y rangent tout seuls. Noël 2026 y est archivé (tout ce qui a été noté avant le 27/12/2026, voir `ARCHIVE_AVANT` dans `config.js`). Rien n'est effacé, et le secret reste garanti : on ne voit jamais ce qui nous était destiné
 - Le secret est garanti **par le serveur** (règles Firestore) : même en fouillant le code de la page, impossible de lire sa propre liste
 - Hébergement gratuit : **GitHub Pages** (le site) + **Firebase** (comptes et base de données, offre gratuite « Spark »)
 
