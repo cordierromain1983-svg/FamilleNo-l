@@ -15,3 +15,6 @@ export const DOMAINE_LOGIN = "example.com";
 // Identifiant de l'organisateur : le seul compte qu'on peut créer depuis la page de connexion.
 // Doit être identique à organisateur() dans firestore.rules.
 export const ORGANISATEUR = "romain";
+
+// Tout ce qui a été noté avant cette date est rangé dans les Souvenirs (« Noël 2026 »).
+export const ARCHIVE_AVANT = "2026-12-27";

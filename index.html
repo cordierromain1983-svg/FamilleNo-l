@@ -31,7 +31,7 @@
   <header class="hero">
     <div class="hero-text">
       <h1>Le carnet<br>des cadeaux</h1>
-      <p class="lede">Notez vos envies, partagez vos idées, et chut&nbsp;: personne ne voit ce qu'on lui prépare.</p>
+      <p class="lede">Noël, anniversaires, fêtes&nbsp;: notez vos envies, partagez vos idées, et chut&nbsp;: personne ne voit ce qu'on lui prépare.</p>
     </div>
     <div class="bauble" id="countdown" role="img"></div>
   </header>
@@ -95,12 +95,12 @@
     <!-- Ma liste d'envies -->
     <section class="wishlist" id="my-list">
       <div>
-        <h2>Ma lettre au Père Noël</h2>
-        <p class="sub">Ce qui te ferait plaisir. Toute la famille la lit, mais tu ne sauras pas ce qui a été acheté.</p>
+        <h2>Ma liste d'envies</h2>
+        <p class="sub">Ce qui te ferait plaisir, toute l'année. Toute la famille la lit, mais tu ne sauras pas ce qui a été acheté.</p>
       </div>
       <ul class="items" id="my-wishes"></ul>
       <details class="add inner" id="wish-box">
-        <summary id="wish-summary">Ajouter une envie à ma lettre</summary>
+        <summary id="wish-summary">Ajouter une envie à ma liste</summary>
         <form id="wish-form" class="grid" autocomplete="off">
           <label class="full">Ce qui me ferait plaisir<input id="w-titre" required maxlength="120" placeholder="ex. Un roman de Fred Vargas"></label>
           <label>Lien (facultatif)<input id="w-lien" type="url" maxlength="500" placeholder="https://…"></label>
@@ -118,13 +118,14 @@
       <summary id="add-summary">Noter une idée ou un cadeau pour quelqu'un</summary>
       <form id="gift-form" class="grid" autocomplete="off">
         <label>Pour qui ?<select id="f-pour" required></select></label>
+        <label>Pour quelle occasion ?<select id="f-occ"></select></label>
         <label>C'est…
           <select id="f-type">
             <option value="idee">Une idée (pas encore acheté)</option>
             <option value="achete">Un cadeau que j'ai acheté</option>
           </select>
         </label>
-        <label class="full">Cadeau<input id="f-titre" required maxlength="120" placeholder="ex. Puzzle 1000 pièces, carte de France"></label>
+        <label>Cadeau<input id="f-titre" required maxlength="120" placeholder="ex. Puzzle 1000 pièces, carte de France"></label>
         <label>Lien (facultatif)<input id="f-lien" type="url" maxlength="500" placeholder="https://…"></label>
         <label>Note (facultatif)<input id="f-note" maxlength="200" placeholder="ex. caché dans le garage"></label>
         <div class="actions">
@@ -136,6 +137,11 @@
 
     <div class="legend" id="legend"></div>
     <div class="list" id="list"></div>
+
+    <details class="add" id="souvenirs-box">
+      <summary>Souvenirs <span class="n" id="souvenirs-n"></span></summary>
+      <div id="souvenirs" class="stack" style="padding:0 16px 16px"></div>
+    </details>
 
     <details class="add">
       <summary>Gérer la famille</summary>
@@ -149,6 +155,7 @@
           <label class="acces">Mot de passe provisoire<input id="m-mdp" minlength="6" required autocomplete="new-password" placeholder="6 caractères minimum"></label>
           <div class="actions"><button type="submit" class="primary" id="m-submit">Créer son accès</button></div>
         </form>
+        <p class="sub small">🎂 Renseigne le jour et le mois d'anniversaire de chacun : le carnet proposera la bonne occasion et affichera le compte à rebours.</p>
         <p class="sub small">Transmets l'identifiant et le mot de passe provisoire à la personne : elle pourra le changer avec le bouton « Mot de passe ». Retirer quelqu'un ou le passer en « enfant » lui coupe l'accès.</p>
       </div>
     </details>
@@ -158,6 +165,8 @@
 // Flocons : légers, en arrière-plan, arrêtés si l'onglet est caché ou si l'on préfère moins d'animations.
 (() => {
   const c = document.getElementById("snow"), x = c.getContext("2d");
+  const n = new Date(), saison = n.getMonth() === 11 || (n.getMonth() === 10 && n.getDate() >= 15) || (n.getMonth() === 0 && n.getDate() <= 6);
+  if (!saison) { c.remove(); return; }
   const calme = matchMedia("(prefers-reduced-motion: reduce)");
   let W, H, flocons = [], dpr = Math.min(devicePixelRatio || 1, 2);
   function taille() {

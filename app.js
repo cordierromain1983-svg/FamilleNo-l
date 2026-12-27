@@ -7,9 +7,9 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   getFirestore, collection, doc, query, where, onSnapshot,
-  addDoc, updateDoc, deleteDoc, setDoc, getDoc, serverTimestamp
+  addDoc, updateDoc, deleteDoc, setDoc, getDoc, serverTimestamp, deleteField
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { firebaseConfig, DOMAINE_LOGIN, ORGANISATEUR } from "./config.js";
+import { firebaseConfig, DOMAINE_LOGIN, ORGANISATEUR, ARCHIVE_AVANT } from "./config.js";
 
 /* ---------- Outils ---------- */
 const $ = id => document.getElementById(id);
@@ -69,17 +69,56 @@ function messageAuth(e, defaut) {
   return defaut;
 }
 
-/* ---------- Compte à rebours ---------- */
-(() => {
-  const now = new Date(), y = now.getFullYear();
-  const today = new Date(y, now.getMonth(), now.getDate());
-  let xmas = new Date(y, 11, 25);
-  if (today > xmas) xmas = new Date(y + 1, 11, 25);
-  const d = Math.round((xmas - today) / 864e5);
-  const b = $("countdown");
-  b.innerHTML = d > 0 ? `<span class="j">J-${d}</span><span class="t">avant Noël</span>` : `<span class="t">Joyeux</span><span class="j">Noël</span>`;
-  b.setAttribute("aria-label", d > 0 ? `Plus que ${d} jours avant Noël` : "Joyeux Noël");
-})();
+/* ---------- Occasions : Noël, anniversaires, fêtes ---------- */
+export const OCCASIONS = {
+  noel: { nom: "Noël", ic: "🎄" },
+  anniversaire: { nom: "Anniversaire", ic: "🎂" },
+  "fete-meres": { nom: "Fête des mères", ic: "💐" },
+  "fete-peres": { nom: "Fête des pères", ic: "👔" },
+  autre: { nom: "Autre occasion", ic: "🎁" }
+};
+const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+const jour0 = d => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+const aujourdhui = () => jour0(new Date());
+const dateCourte = d => `${d.getDate() === 1 ? "1er" : d.getDate()} ${MOIS[d.getMonth()]}`;
+const joursEntre = (a, b) => Math.round((jour0(b) - jour0(a)) / 864e5);
+// Dimanche de Pâques (calcul grégorien de Meeus)
+function paques(y) {
+  const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4;
+  const f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const mois = Math.floor((h + l - 7 * m + 114) / 31), jour = ((h + l - 7 * m + 114) % 31) + 1;
+  return new Date(y, mois - 1, jour);
+}
+// Date d'une occasion une année donnée (pour l'anniversaire : celui de la personne, s'il est connu)
+export function dateOccasion(occasion, annee, anniv) {
+  if (occasion === "noel") return new Date(annee, 11, 25);
+  if (occasion === "anniversaire") {
+    const m = /^(\d\d)-(\d\d)$/.exec(anniv || "");
+    return m ? new Date(annee, +m[1] - 1, +m[2]) : new Date(annee, 11, 31);
+  }
+  if (occasion === "fete-meres") {        // dernier dimanche de mai, sauf s'il tombe à la Pentecôte
+    const d = new Date(annee, 4, 31); d.setDate(31 - d.getDay());
+    const pentecote = paques(annee); pentecote.setDate(pentecote.getDate() + 49);
+    if (+d === +pentecote) d.setDate(d.getDate() + 7);
+    return d;
+  }
+  if (occasion === "fete-peres") {        // troisième dimanche de juin
+    const d = new Date(annee, 5, 1); d.setDate(1 + ((7 - d.getDay()) % 7) + 14);
+    return d;
+  }
+  return new Date(annee, 11, 31);
+}
+// Prochaine fois qu'a lieu une occasion (aujourd'hui compris)
+function prochaine(occasion, anniv) {
+  const y = aujourdhui().getFullYear();
+  let d = dateOccasion(occasion, y, anniv);
+  if (d < aujourdhui()) d = dateOccasion(occasion, y + 1, anniv);
+  return { occasion, annee: d.getFullYear(), date: d };
+}
+const ARCHIVE = new Date(ARCHIVE_AVANT + "T00:00:00");
+const occasionDe = g => g.occasion ? { occasion: g.occasion, annee: g.annee || ARCHIVE.getFullYear() } : { occasion: "noel", annee: 2026 };
+const libelle = (o, avecAnnee = true) => `${OCCASIONS[o.occasion]?.ic || "🎁"} ${OCCASIONS[o.occasion]?.nom || "Occasion"}${avecAnnee ? " " + o.annee : ""}`;
 
 /* ---------- Firebase ---------- */
 if (firebaseConfig.apiKey === "A_REMPLACER") {
@@ -181,6 +220,17 @@ function err(e) {
 const nameOf = id => members.find(m => m.id === id)?.nom || "Quelqu'un";
 const parDate = (a, b) => (a.cree?.seconds || 0) - (b.cree?.seconds || 0);
 const pl = (n, un, plusieurs) => `${n} ${n > 1 ? plusieurs : un}`;
+const annivDe = id => members.find(m => m.id === id)?.anniv || "";
+// Date de l'occasion d'une fiche ; une fois la fête passée (lendemain compris), elle part dans les souvenirs.
+const dateDe = g => { const o = occasionDe(g); return dateOccasion(o.occasion, o.annee, annivDe(g.pour)); };
+const cadeauArchive = g => joursEntre(dateDe(g), aujourdhui()) > 1 || (!g.occasion && g.cree?.toDate && g.cree.toDate() < ARCHIVE);
+const envieArchivee = w => !!(w.cree?.toDate && w.cree.toDate() < ARCHIVE);
+const parOccasion = (a, b) => (dateDe(a) - dateDe(b)) || parDate(a, b);
+// Occasion proposée par défaut pour quelqu'un : la plus proche entre Noël et son anniversaire
+function occasionParDefaut(id) {
+  const n = prochaine("noel"), a = annivDe(id) ? prochaine("anniversaire", annivDe(id)) : null;
+  return a && a.date < n.date ? a : n;
+}
 
 // Qui a acheté ? (les anciennes fiches "acheté/emballé" sans acheteur comptent pour leur auteur)
 const acheteurDe = g => g.achetePar || (g.statut === "achete" || g.statut === "emballe" ? g.par : null);
@@ -222,6 +272,7 @@ async function acheterEnvie(w) {
   try {
     await addDoc(collection(db, "cadeaux"), {
       pour: w.pour, par: moi, achetePar: moi, envie: w.id,
+      occasion: occasionParDefaut(w.pour).occasion, annee: occasionParDefaut(w.pour).annee,
       titre: w.titre, lien: w.lien || "", note: w.note || "", cree: serverTimestamp()
     });
   } catch (e) { writeErr(e); }
@@ -237,10 +288,14 @@ function annulerAchat(g) {
 function render() {
   if (!moi) return;
   $("me-name").textContent = nameOf(moi);
+  majCompteur();
+  // Ce qui est en cours ; le reste (fêtes passées, Noël 2026) est dans les Souvenirs.
+  const actuels = gifts.filter(g => !cadeauArchive(g));
+  const enviesActuelles = wishes.filter(w => !envieArchivee(w));
 
-  const mesEnvies = wishes.filter(w => w.pour === moi).sort(parDate);
-  const mesAchats = gifts.filter(g => acheteurDe(g) === moi);
-  const mesIdees = gifts.filter(g => g.par === moi && !acheteurDe(g));
+  const mesEnvies = enviesActuelles.filter(w => w.pour === moi).sort(parDate);
+  const mesAchats = actuels.filter(g => acheteurDe(g) === moi);
+  const mesIdees = actuels.filter(g => g.par === moi && !acheteurDe(g));
   const st = $("stats"); st.replaceChildren(
     el("span", {}, el("b", {}, String(mesEnvies.length)), mesEnvies.length > 1 ? " envies sur ta liste" : " envie sur ta liste"),
     el("span", {}, el("b", {}, String(mesIdees.length)), mesIdees.length > 1 ? " idées notées" : " idée notée"),
@@ -248,7 +303,7 @@ function render() {
 
   // --- Ma liste d'envies (sans jamais montrer ce qui est acheté) ---
   const mw = $("my-wishes"); mw.replaceChildren();
-  if (!mesEnvies.length) mw.append(el("p", { class: "empty-tag" }, "Cher Père Noël, cette année j'aimerais…"));
+  if (!mesEnvies.length) mw.append(el("p", { class: "empty-tag" }, "Ta liste est vide. Note ce qui te ferait plaisir, pour Noël, ton anniversaire ou n'importe quand."));
   for (const w of mesEnvies) mw.append(ligne({
     titre: w.titre, lien: w.lien, meta: w.note ? [el("span", {}, w.note)] : [],
     actions: [bouton("Modifier", () => startWish(w)),
@@ -260,9 +315,10 @@ function render() {
   sel.replaceChildren(el("option", { value: "" }, "Choisir…"));
   for (const m of members) if (m.id !== moi) sel.append(el("option", { value: m.id }, m.nom + (m.enfant ? " (enfant)" : "")));
   if (keep) sel.value = keep;
+  if (!editing) majOccasions();
 
   // --- Légende des couleurs : les personnes qui ont acheté quelque chose ---
-  const acheteurs = [...new Set(gifts.map(acheteurDe).filter(Boolean))]
+  const acheteurs = [...new Set(actuels.map(acheteurDe).filter(Boolean))]
     .sort((a, b) => nameOf(a).localeCompare(nameOf(b), "fr"));
   const lg = $("legend"); lg.hidden = !acheteurs.length;
   lg.replaceChildren(el("span", {}, "Qui a acheté quoi :"), ...acheteurs.map(puce));
@@ -272,40 +328,41 @@ function render() {
   const others = members.filter(m => m.id !== moi);
   if (!others.length) list.append(el("p", { class: "note" }, "Ajoute les membres de la famille dans « Gérer la famille », tout en bas."));
   for (const m of others) {
-    const sesCadeaux = gifts.filter(g => g.pour === m.id);
+    const sesCadeaux = actuels.filter(g => g.pour === m.id);
     const couvertes = new Map(sesCadeaux.filter(g => g.envie && acheteurDe(g)).map(g => [g.envie, g]));
 
     // Envies pas encore achetées
-    const envies = wishes.filter(w => w.pour === m.id && !couvertes.has(w.id)).sort(parDate).map(w => ligne({
+    const envies = enviesActuelles.filter(w => w.pour === m.id && !couvertes.has(w.id)).sort(parDate).map(w => ligne({
       titre: w.titre, lien: w.lien, meta: w.note ? [el("span", {}, w.note)] : [],
       actions: [bouton("Je l'achète", () => acheterEnvie(w), "buy")]
     }));
     // Idées pas encore achetées
-    const idees = sesCadeaux.filter(g => !acheteurDe(g)).sort(parDate).map(g => ligne({
+    const idees = sesCadeaux.filter(g => !acheteurDe(g)).sort(parOccasion).map(g => ligne({
       titre: g.titre, lien: g.lien,
-      meta: [el("span", {}, "Idée de " + (g.par === moi ? "toi" : nameOf(g.par))), g.note ? el("span", { class: "note-txt" }, g.note) : null],
+      meta: [etiquette(g), el("span", {}, "Idée de " + (g.par === moi ? "toi" : nameOf(g.par))), g.note ? el("span", { class: "note-txt" }, g.note) : null],
       actions: [bouton("Je l'achète", () => acheterIdee(g), "buy"),
                 ...(g.par === moi ? [bouton("Modifier", () => startEdit(g)),
                                      confirmBtn("Supprimer", () => deleteDoc(doc(db, "cadeaux", g.id)).catch(writeErr))] : [])]
     }));
     // Achetés, avec la couleur de l'acheteur
-    const achetes = sesCadeaux.filter(g => acheteurDe(g)).sort(parDate).map(g => {
+    const achetes = sesCadeaux.filter(g => acheteurDe(g)).sort(parOccasion).map(g => {
       const qui = acheteurDe(g);
-      const origine = g.envie ? "de sa lettre" : g.par !== qui ? "idée de " + (g.par === moi ? "toi" : nameOf(g.par)) : null;
+      const origine = g.envie ? "de sa liste" : g.par !== qui ? "idée de " + (g.par === moi ? "toi" : nameOf(g.par)) : null;
       const actions = [];
       if (qui === moi) {
         if (g.par === moi && !g.envie) actions.push(bouton("Modifier", () => startEdit(g)));
         actions.push(confirmBtn("Annuler l'achat", () => annulerAchat(g)));
       }
       return ligne({ titre: g.titre, lien: g.lien, acheteur: qui, actions,
-        meta: [puce(qui), origine ? el("span", {}, origine) : null, g.note ? el("span", { class: "note-txt" }, g.note) : null] });
+        meta: [puce(qui), etiquette(g), origine ? el("span", {}, origine) : null, g.note ? el("span", { class: "note-txt" }, g.note) : null] });
     });
 
     list.append(el("article", { class: "tag" + (m.enfant ? " kid" : "") },
       el("div", { class: "tag-head" },
         el("h3", {}, m.nom, m.enfant ? el("span", { class: "badge" }, "enfant") : null),
-        achetes.length ? el("span", { class: "sum" }, pl(achetes.length, "cadeau sous le sapin", "cadeaux sous le sapin")) : null),
-      m.enfant ? null : rubrique("Sa lettre au Père Noël", envies, "Sa lettre est encore vide."),
+        m.anniv ? el("span", { class: "sum anniv" }, "🎂 " + dateCourte(dateOccasion("anniversaire", 2000, m.anniv))) : null,
+        achetes.length ? el("span", { class: "sum" }, pl(achetes.length, "cadeau prévu", "cadeaux prévus")) : null),
+      m.enfant ? null : rubrique("Ses envies", envies, "Sa liste est encore vide."),
       rubrique("Idées", idees, m.enfant ? "Pas encore d'idée. Note la première !" : null),
       rubrique("Achetés", achetes, null)));
   }
@@ -316,8 +373,9 @@ function render() {
     const li = el("li", { class: "me", style: "padding:8px 12px" },
       el("div", {},
         el("div", {}, m.nom + (m.id === moi ? " (toi)" : ""), m.enfant ? el("span", { class: "badge" }, "enfant") : null),
-        el("div", { class: "sub small" }, m.enfant ? "sans accès au site" : "identifiant : " + m.id)));
-    const act = el("div", { class: "row" });
+        el("div", { class: "sub small" }, (m.enfant ? "sans accès au site" : "identifiant : " + m.id)
+          + (m.anniv ? " · anniversaire le " + dateCourte(dateOccasion("anniversaire", 2000, m.anniv)) : ""))));
+    const act = el("div", { class: "row" }, choixAnniv(m));
     if (m.id !== moi && !m.enfant && m.id !== ORGANISATEUR)
       act.append(confirmBtn("Passer en enfant", () =>
         updateDoc(doc(db, "membres", m.id), { enfant: true }).catch(writeErr)));
@@ -328,6 +386,84 @@ function render() {
     li.append(act);
     ul.append(li);
   }
+  renderSouvenirs();
+}
+
+// Petite étiquette de l'occasion d'une fiche (ex. « 🎂 Anniversaire 2027 »)
+function etiquette(g) {
+  const o = occasionDe(g), d = dateDe(g), j = joursEntre(aujourdhui(), d);
+  return el("span", { class: "occ", title: dateCourte(d) + " " + d.getFullYear() },
+    libelle(o) + (j >= 0 && j <= 60 ? (j === 0 ? " · aujourd'hui" : ` · J-${j}`) : ""));
+}
+
+// Jour et mois d'anniversaire, enregistrés dès qu'on les choisit
+function choixAnniv(m) {
+  const [mm, jj] = (m.anniv || "-").split("-");
+  const j = el("select", { "aria-label": "Jour d'anniversaire de " + m.nom, class: "mini" }, el("option", { value: "" }, "jour"));
+  for (let i = 1; i <= 31; i++) j.append(el("option", { value: String(i).padStart(2, "0") }, String(i)));
+  const mo = el("select", { "aria-label": "Mois d'anniversaire de " + m.nom, class: "mini" }, el("option", { value: "" }, "mois"));
+  MOIS.forEach((nom, i) => mo.append(el("option", { value: String(i + 1).padStart(2, "0") }, nom)));
+  j.value = jj || ""; mo.value = mm || "";
+  const enregistre = () => {
+    if (!j.value && !mo.value) return updateDoc(doc(db, "membres", m.id), { anniv: deleteField() }).catch(writeErr);
+    if (!j.value || !mo.value) return;
+    const max = new Date(2000, +mo.value, 0).getDate();     // 29 février accepté
+    if (+j.value > max) { notice(`Il n'y a pas de ${+j.value} ${MOIS[+mo.value - 1]}.`); return; }
+    updateDoc(doc(db, "membres", m.id), { anniv: `${mo.value}-${j.value}` }).catch(writeErr);
+  };
+  j.addEventListener("change", enregistre); mo.addEventListener("change", enregistre);
+  return el("span", { class: "anniv-pick", title: "Anniversaire" }, "🎂", j, mo);
+}
+
+/* ---------- Compte à rebours : la prochaine fête de la famille ---------- */
+function majCompteur() {
+  const evts = [{ ...prochaine("noel"), texte: "Noël", fete: "Joyeux Noël" }];
+  for (const m of members) if (m.anniv) {
+    const p = prochaine("anniversaire", m.anniv);
+    evts.push({ ...p, texte: "anniv. de " + (m.id === moi ? "toi" : m.nom), fete: "Bon anniversaire " + (m.id === moi ? "à toi" : m.nom) });
+  }
+  evts.sort((a, b) => a.date - b.date);
+  const e = evts[0], d = joursEntre(aujourdhui(), e.date), b = $("countdown");
+  b.replaceChildren(...(d > 0 ? [el("span", { class: "j" }, "J-" + d), el("span", { class: "t" }, e.texte)]
+                              : [el("span", { class: "t" }, e.fete)]));
+  b.setAttribute("aria-label", d > 0 ? `Plus que ${d} jours : ${e.texte}` : e.fete);
+}
+majCompteur();
+
+/* ---------- Souvenirs : les fêtes passées (rien n'est effacé) ---------- */
+function renderSouvenirs() {
+  const box = $("souvenirs");
+  const groupes = new Map();   // "noel-2026" -> { o, date, cadeaux: [], envies: [] }
+  const groupe = (o, date) => {
+    const k = o.occasion + "-" + o.annee;
+    if (!groupes.has(k)) groupes.set(k, { o, date, cadeaux: [], envies: [] });
+    return groupes.get(k);
+  };
+  for (const g of gifts.filter(cadeauArchive)) groupe(occasionDe(g), dateDe(g)).cadeaux.push(g);
+  for (const w of wishes.filter(envieArchivee)) groupe({ occasion: "noel", annee: 2026 }, new Date(2026, 11, 25)).envies.push(w);
+  $("souvenirs-n").textContent = groupes.size ? String([...groupes.values()].reduce((n, x) => n + x.cadeaux.length + x.envies.length, 0)) : "";
+  if (!groupes.size) { box.replaceChildren(el("p", { class: "sub" }, "Les fêtes passées viendront se ranger ici.")); return; }
+  const blocs = [...groupes.values()].sort((a, b) => b.date - a.date).map(G => {
+    const gens = members.filter(m => G.cadeaux.some(g => g.pour === m.id) || G.envies.some(w => w.pour === m.id));
+    return el("section", { class: "souv" },
+      el("h3", {}, libelle(G.o)),
+      ...gens.map(m => {
+        const items = [
+          ...G.cadeaux.filter(g => g.pour === m.id).sort(parDate).map(g => {
+            const qui = acheteurDe(g);
+            const li = el("li", { class: qui ? "bought" : "" }, el("span", {}, lienOuTexte(g.titre, g.lien)),
+              qui ? puce(qui) : el("span", { class: "sub small" }, "idée de " + (g.par === moi ? "toi" : nameOf(g.par)) + ", pas achetée"));
+            if (qui) li.style.setProperty("--h", teinte(qui));
+            return li;
+          }),
+          ...G.envies.filter(w => w.pour === m.id && !G.cadeaux.some(g => g.envie === w.id && acheteurDe(g))).sort(parDate).map(w =>
+            el("li", {}, el("span", {}, lienOuTexte(w.titre, w.lien)), el("span", { class: "sub small" }, m.id === moi ? "sur ta liste" : "sur sa liste")))
+        ];
+        return el("div", { class: "souv-p" }, el("h4", {}, m.id === moi ? "Toi" : m.nom), el("ul", {}, ...items));
+      }));
+  });
+  box.replaceChildren(el("p", { class: "sub small" }, "Ce qui a été noté pour les fêtes passées. Comme toujours, tu ne vois pas ce qui t'était destiné."), ...blocs);
+  $("souvenirs-n").textContent = String(box.querySelectorAll("li").length);
 }
 
 /* ---------- Ajouter un membre (crée son accès) ---------- */
@@ -397,18 +533,36 @@ function writeErr(e) {
 }
 
 /* ---------- Formulaire : idée ou cadeau pour quelqu'un ---------- */
+// Liste des occasions pour la personne choisie, avec leur prochaine date ; la plus proche est proposée.
+function majOccasions(garder) {
+  const pour = editing ? editing.pour : $("f-pour").value, sel = $("f-occ");
+  const choix = ["noel", "anniversaire", "fete-meres", "fete-peres", "autre"].map(o => prochaine(o, annivDe(pour)));
+  if (garder && !choix.some(c => c.occasion === garder.occasion && c.annee === garder.annee)) choix.unshift({ ...garder, date: dateOccasion(garder.occasion, garder.annee, annivDe(pour)) });
+  const avant = garder ? garder.occasion + "|" + garder.annee : sel.value;
+  sel.replaceChildren(...choix.map(c => el("option", { value: c.occasion + "|" + c.annee },
+    libelle(c, false) + (c.occasion === "autre" ? " (" + c.annee + ")"
+      : c.occasion === "anniversaire" && !annivDe(pour) ? " " + c.annee + " (date à renseigner)"
+      : " · " + dateCourte(c.date) + " " + c.annee))));
+  const def = occasionParDefaut(pour);
+  sel.value = [...sel.options].some(o => o.value === avant) && (garder || sel.dataset.touche) ? avant : def.occasion + "|" + def.annee;
+}
+$("f-pour").addEventListener("change", () => { delete $("f-occ").dataset.touche; majOccasions(); });
+$("f-occ").addEventListener("change", () => { $("f-occ").dataset.touche = "1"; });
+const occasionChoisie = () => { const [occasion, annee] = $("f-occ").value.split("|"); return { occasion, annee: +annee }; };
 function startEdit(g) {
   editing = g;
   $("f-pour").value = g.pour; $("f-pour").disabled = true;
   $("f-type").value = acheteurDe(g) ? "achete" : "idee";
   $("f-type").disabled = !!(acheteurDe(g) && acheteurDe(g) !== moi) || (g.par !== moi);
   $("f-titre").value = g.titre || ""; $("f-lien").value = g.lien || ""; $("f-note").value = g.note || "";
+  majOccasions(occasionDe(g)); $("f-occ").disabled = g.par !== moi;
   $("add-summary").textContent = "Modifier"; $("f-submit").textContent = "Mettre à jour";
   $("f-cancel").hidden = false; $("add-box").open = true;
   $("add-box").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 function cancelEdit() {
-  editing = null; $("gift-form").reset(); $("f-pour").disabled = false; $("f-type").disabled = false;
+  editing = null; $("gift-form").reset(); $("f-pour").disabled = false; $("f-type").disabled = false; $("f-occ").disabled = false;
+  delete $("f-occ").dataset.touche; if (moi) majOccasions();
   $("add-summary").textContent = "Noter une idée ou un cadeau pour quelqu'un"; $("f-submit").textContent = "Enregistrer";
   $("f-cancel").hidden = true;
 }
@@ -426,7 +580,7 @@ $("gift-form").addEventListener("submit", async ev => {
       // L'auteur réécrit sa fiche (en retirant les anciens champs prix/statut).
       const g = editing;
       await setDoc(doc(db, "cadeaux", g.id), {
-        pour: g.pour, par: g.par, cree: g.cree, envie: g.envie || null, ...texte,
+        pour: g.pour, par: g.par, cree: g.cree, envie: g.envie || null, ...texte, ...occasionChoisie(),
         achetePar: $("f-type").disabled ? (acheteurDe(g) || null) : (achete ? moi : null)
       });
     } else if (editing) {
@@ -434,7 +588,7 @@ $("gift-form").addEventListener("submit", async ev => {
       notice("Seule la personne qui a noté cette idée peut modifier son texte.");
     } else {
       await addDoc(collection(db, "cadeaux"), {
-        pour, par: moi, achetePar: achete ? moi : null, envie: null, ...texte, cree: serverTimestamp()
+        pour, par: moi, achetePar: achete ? moi : null, envie: null, ...texte, ...occasionChoisie(), cree: serverTimestamp()
       });
     }
     cancelEdit(); $("add-box").open = false;
@@ -451,7 +605,7 @@ function startWish(w) {
 }
 function cancelWish() {
   editingWish = null; $("wish-form").reset();
-  $("wish-summary").textContent = "Ajouter une envie"; $("w-submit").textContent = "Ajouter à ma liste";
+  $("wish-summary").textContent = "Ajouter une envie à ma liste"; $("w-submit").textContent = "Ajouter à ma liste";
   $("w-cancel").hidden = true;
 }
 $("w-cancel").addEventListener("click", () => { cancelWish(); $("wish-box").open = false; });

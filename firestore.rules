@@ -32,10 +32,13 @@ service cloud.firestore {
     }
 
     // ----- Membres de la famille -----
+    // anniv (facultatif) : jour de l'anniversaire, au format MM-JJ (sans l'année)
     function membreValide(d) {
-      return d.keys().hasOnly(['nom', 'enfant'])
+      return d.keys().hasOnly(['nom', 'enfant', 'anniv'])
         && d.nom is string && d.nom.size() > 0 && d.nom.size() <= 40
-        && d.get('enfant', false) is bool;
+        && d.get('enfant', false) is bool
+        && (!('anniv' in d) || (d.anniv is string
+            && d.anniv.matches('^(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')));
     }
     match /membres/{membreId} {
       allow read: if estMembre();
@@ -79,9 +82,18 @@ service cloud.firestore {
     function acheteur(d) {
       return d.get('achetePar', null);
     }
+    // occasion + annee : pour quelle fête (les fiches sans occasion sont celles de Noël 2026)
+    function occasionValide(d) {
+      return (d.get('occasion', null) == null
+              || d.get('occasion', null) in ['noel', 'anniversaire', 'fete-meres', 'fete-peres', 'autre'])
+        && (d.get('annee', null) == null
+            || (d.get('annee', null) is int && d.get('annee', null) >= 2026 && d.get('annee', null) <= 2100));
+    }
     function cadeauValide(d) {
       return d.keys().hasOnly(['pour', 'par', 'titre', 'lien', 'note', 'cree', 'achetePar', 'envie',
+                               'occasion', 'annee',
                                'statut', 'prix'])   // statut et prix : anciennes fiches
+        && occasionValide(d)
         && d.pour is string && d.pour != moi()
         && exists(/databases/$(database)/documents/membres/$(d.pour))
         && texteValide(d)

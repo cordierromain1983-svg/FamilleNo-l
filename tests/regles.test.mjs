@@ -103,3 +103,22 @@ test("on ne peut pas passer soi-même ou l'organisateur en enfant", async () => 
   await assertSucceeds(updateDoc(doc(as("alice"), "membres", "bob"), { enfant: true }));
   await assertFails(getDocs(collection(as("bob"), "membres")));
 });
+test("anniversaires : format MM-JJ, modifiable et effaçable par un membre", async () => {
+  await assertSucceeds(updateDoc(doc(as("alice"), "membres", "bob"), { anniv: "03-12" }));
+  await assertFails(updateDoc(doc(as("alice"), "membres", "bob"), { anniv: "12/03" }));
+  await assertFails(updateDoc(doc(as("alice"), "membres", "bob"), { anniv: "13-01" }));
+  await assertSucceeds(setDoc(doc(as("alice"), "membres", "leo"), { nom: "Léo", enfant: true, anniv: "07-30" }));
+  await assertSucceeds(setDoc(doc(as("alice"), "membres", "bob"), { nom: "Bob" }));   // anniversaire retiré
+  await assertFails(getDocs(collection(as("intrus"), "membres")));
+});
+test("occasions : liste fermée et année plausible, le secret ne change pas", async () => {
+  await assertSucceeds(setDoc(doc(as("alice"), "cadeaux", "o1"), cadeau("alice", "bob", { occasion: "anniversaire", annee: 2027 })));
+  await assertSucceeds(setDoc(doc(as("alice"), "cadeaux", "o2"), cadeau("alice", "bob", { occasion: "noel", annee: 2027 })));
+  await assertFails(setDoc(doc(as("alice"), "cadeaux", "o3"), cadeau("alice", "bob", { occasion: "paques", annee: 2027 })));
+  await assertFails(setDoc(doc(as("alice"), "cadeaux", "o4"), cadeau("alice", "bob", { occasion: "noel", annee: 1999 })));
+  await assertFails(setDoc(doc(as("alice"), "cadeaux", "o5"), cadeau("alice", "bob", { occasion: "noel", annee: "2027" })));
+  await assertFails(getDoc(doc(as("bob"), "cadeaux", "o1")));
+  // un autre peut acheter l'idée, sans changer l'occasion
+  await assertSucceeds(updateDoc(doc(as(ORGA), "cadeaux", "o1"), { achetePar: ORGA }));
+  await assertFails(updateDoc(doc(as(ORGA), "cadeaux", "o2"), { occasion: "autre" }));
+});
