@@ -221,7 +221,7 @@ const nameOf = id => members.find(m => m.id === id)?.nom || "Quelqu'un";
 const parDate = (a, b) => (a.cree?.seconds || 0) - (b.cree?.seconds || 0);
 const pl = (n, un, plusieurs) => `${n} ${n > 1 ? plusieurs : un}`;
 // Anniversaire d'un membre : celui enregistré dans le carnet, sinon celui de config.js (d'après le prénom)
-const annivM = m => m ? (m.anniv || ANNIVERSAIRES[slug(m.nom || "")] || "") : "";
+const annivM = m => m ? (m.anniv || ANNIVERSAIRES[m.id] || ANNIVERSAIRES[slug(m.nom || "")] || "") : "";
 const annivDe = id => annivM(members.find(m => m.id === id));
 // Date de l'occasion d'une fiche ; une fois la fête passée (lendemain compris), elle part dans les souvenirs.
 const dateDe = g => { const o = occasionDe(g); return dateOccasion(o.occasion, o.annee, annivDe(g.pour)); };
